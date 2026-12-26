@@ -11,6 +11,8 @@ from typing import Any
 
 from llm_run.paths import ledger_path
 
+_REPORT_FIELDS = ("ts", "caller", "lane", "engine", "status", "fallback_depth", "exit_code")
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS dispatch (
     id INTEGER PRIMARY KEY,
@@ -98,17 +100,28 @@ class Ledger:
             return [dict(r) for r in cur.fetchall()]
 
     @staticmethod
-    def read_since(path: Path, ts_iso: str) -> list[dict[str, Any]]:
+    def read_since(
+        path: Path, ts_iso: str, *, report_only: bool = False
+    ) -> list[dict[str, Any]]:
         conn = sqlite3.connect(
             path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5
         )
         conn.row_factory = sqlite3.Row
         try:
-            return [
-                dict(row)
-                for row in conn.execute(
+            fields = ", ".join(_REPORT_FIELDS) if report_only else "*"
+            try:
+                rows = conn.execute(
+                    f"SELECT {fields} FROM dispatch WHERE ts >= ? ORDER BY id", (ts_iso,)
+                )
+            except sqlite3.OperationalError as exc:
+                # Older ledgers omit some fields. Keep the report's existing defaults.
+                if not report_only or str(exc) not in {
+                    f"no such column: {field}" for field in _REPORT_FIELDS
+                }:
+                    raise
+                rows = conn.execute(
                     "SELECT * FROM dispatch WHERE ts >= ? ORDER BY id", (ts_iso,)
                 )
-            ]
+            return [dict(row) for row in rows]
         finally:
             conn.close()
