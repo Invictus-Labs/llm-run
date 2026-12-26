@@ -55,7 +55,7 @@ def collect(since_iso: str, ledgers: list[Path]) -> list[dict[str, Any]]:
     for path in ledgers:
         if not path.is_file():
             continue
-        for row in Ledger.read_since(path, since_iso):
+        for row in Ledger.read_since(path, since_iso, report_only=True):
             hops.append(_clean(row, str(path)))
     hops.sort(key=lambda r: (r["ts"] or "", r["source"]))
     return hops
